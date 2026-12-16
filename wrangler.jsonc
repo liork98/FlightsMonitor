@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flights-monitor",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" },
+  // Replace database_id with the one printed by `npx wrangler d1 create flights-monitor`.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "flights-monitor",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Only looks for a watch that is due. How often each watch is searched is set in src/budget.ts.
+  "triggers": { "crons": ["*/15 * * * *"] }
+}

@@ -1,0 +1,192 @@
+import { checkInterval, scanCost } from "./budget.ts";
+import { isDrop, isWorthRepeating, usualPrice, WINDOW } from "./rules.ts";
+import { cheapestDates, requiredBags, searchesLeft, verify, verifyCost } from "./serpapi.ts";
+import { dropMessage, sendTelegram } from "./telegram.ts";
+import { addDays, DAY, HOUR, MINUTE, todayInIsrael } from "./time.ts";
+import type { Env, Watch } from "./types.ts";
+
+const EXTRAS_MAX_AGE = 14 * DAY;
+const EXTRAS_RETRY = 3 * DAY;
+const RETRY_AFTER = 6 * HOUR;
+const FAILURES_BEFORE_WARNING = 3;
+
+export async function currentInterval(env: Env): Promise<number> {
+  const { results } = await env.DB.prepare(
+    "SELECT round_trip, min_nights, max_nights FROM watches WHERE active = 1",
+  ).all<Watch>();
+  return checkInterval(results.reduce((sum, w) => sum + scanCost(w), 0));
+}
+
+/** Takes a short lock so that cron and "Check now" cannot both spend searches on one watch. */
+export async function claim(env: Env, id: number, now: number): Promise<boolean> {
+  const result = await env.DB.prepare("UPDATE watches SET locked_until = ? WHERE id = ? AND locked_until <= ?")
+    .bind(now + 3 * MINUTE, id, now)
+    .run();
+  return result.meta.changes === 1;
+}
+
+/** One watch per cron tick, to stay inside the Workers free-plan limits. */
+export async function checkNextDue(env: Env, now: number): Promise<void> {
+  const today = todayInIsrael(now);
+  await env.DB.prepare("UPDATE watches SET active = 0, note = 'The dates have passed' WHERE active = 1 AND latest <= ?")
+    .bind(today)
+    .run();
+
+  const watch = await env.DB.prepare(
+    `SELECT * FROM watches
+     WHERE active = 1 AND locked_until <= ?1 AND retry_at <= ?1 AND (checked_at IS NULL OR checked_at <= ?2)
+     ORDER BY checked_at LIMIT 1`,
+  )
+    .bind(now, now - (await currentInterval(env)))
+    .first<Watch>();
+
+  if (watch && (await claim(env, watch.id, now))) await checkWatch(env, watch, now);
+}
+
+export async function checkWatch(env: Env, watch: Watch, now: number): Promise<void> {
+  try {
+    await scan(env, watch, now);
+  } catch (error) {
+    await recordFailure(env, watch, now, error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function scan(env: Env, w: Watch, now: number): Promise<void> {
+  const cost = scanCost(w);
+  const left = await searchesLeft(env);
+  if (left < cost) throw new Error(`Not enough SerpApi searches left this month (${left})`);
+
+  const tomorrow = addDays(todayInIsrael(now), 1);
+  if (w.latest < tomorrow) throw new Error("The dates have passed");
+
+  const best = await cheapestDates(env, w, w.earliest > tomorrow ? w.earliest : tomorrow);
+  if (!best) throw new Error("No flights match these dates and filters");
+
+  const { results } = await env.DB.prepare("SELECT price FROM prices WHERE watch_id = ? AND at >= ?")
+    .bind(w.id, now - WINDOW)
+    .all<{ price: number }>();
+  const usual = usualPrice(results.map((row) => row.price));
+
+  // Saved before verifying, so a failed verification does not lose the observation.
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO prices (watch_id, at, price, depart, return_date) VALUES (?, ?, ?, ?, ?)").bind(
+      w.id, now, best.price, best.depart, best.returnDate,
+    ),
+    env.DB.prepare(
+      "UPDATE watches SET checked_at = ?, retry_at = 0, failures = 0, error = NULL, note = NULL WHERE id = ?",
+    ).bind(now, w.id),
+  ]);
+
+  const needsLuggage = requiredBags(w).length > 0;
+  let candidate = isDrop(best.price, usual, w.threshold);
+
+  if (candidate) {
+    // Don't spend searches confirming the same drop again and again.
+    const triedRecently =
+      w.candidate_at !== null && now - w.candidate_at < DAY && !isWorthRepeating(best.price, w.candidate_price);
+    if (triedRecently) candidate = false;
+  }
+
+  const extrasDue =
+    needsLuggage &&
+    (w.extras_at === null || now - w.extras_at >= (w.extras === null ? EXTRAS_RETRY : EXTRAS_MAX_AGE));
+
+  if (!candidate && !extrasDue) return;
+
+  if (left - cost < verifyCost(w)) {
+    await setNote(env, w.id, "Not enough searches left to confirm the price");
+    return;
+  }
+
+  const quote = await verify(env, w, best);
+  if (!quote) {
+    await setNote(env, w.id, "The calendar price was gone when re-checked");
+  } else {
+    await env.DB.prepare("UPDATE watches SET verified_json = ? WHERE id = ?")
+      .bind(JSON.stringify({ ...quote, at: now }), w.id)
+      .run();
+  }
+  const total = quote?.total ?? null;
+
+  if (!candidate) {
+    // Extras are only learned on normal days. A drop would distort the baseline.
+    await env.DB.prepare("UPDATE watches SET extras = COALESCE(?, extras), extras_at = ? WHERE id = ?")
+      .bind(total === null ? null : Math.max(0, total - best.price), now, w.id)
+      .run();
+    if (quote && total === null) await setNote(env, w.id, "Luggage price unknown for the cheapest flight");
+    return;
+  }
+
+  await env.DB.prepare("UPDATE watches SET candidate_price = ?, candidate_at = ? WHERE id = ?")
+    .bind(best.price, now, w.id)
+    .run();
+  if (!quote) return;
+  if (total === null) {
+    await setNote(env, w.id, "Possible drop, not alerted because the luggage price is unknown");
+    return;
+  }
+
+  // The calendar has no luggage, so add the usual luggage cost before comparing.
+  const usualTotal = usual! + (needsLuggage ? (w.extras ?? 0) : 0);
+  if (!isDrop(total, usualTotal, w.threshold)) {
+    await setNote(env, w.id, "Possible drop, not a real deal once re-checked with your filters");
+    return;
+  }
+
+  const last = await env.DB.prepare(
+    "SELECT MIN(price) AS price FROM alerts WHERE watch_id = ? AND at >= ? AND price IS NOT NULL",
+  )
+    .bind(w.id, now - WINDOW)
+    .first<{ price: number | null }>();
+  if (!isWorthRepeating(total, last?.price ?? null)) return;
+
+  await queueMessage(env, w.id, now, total, dropMessage(w, quote, total, usualTotal));
+}
+
+async function setNote(env: Env, id: number, note: string) {
+  await env.DB.prepare("UPDATE watches SET note = ? WHERE id = ?").bind(note, id).run();
+}
+
+async function queueMessage(env: Env, id: number, now: number, price: number | null, message: string) {
+  await env.DB.prepare("INSERT INTO alerts (watch_id, at, price, message) VALUES (?, ?, ?, ?)")
+    .bind(id, now, price, message)
+    .run();
+}
+
+async function recordFailure(env: Env, w: Watch, now: number, message: string) {
+  const row = await env.DB.prepare(
+    "UPDATE watches SET failures = failures + 1, error = ?, retry_at = ? WHERE id = ? RETURNING failures",
+  )
+    .bind(message.slice(0, 300), now + RETRY_AFTER, w.id)
+    .first<{ failures: number }>();
+
+  // Otherwise a broken monitor looks exactly like "no drops".
+  if (row?.failures === FAILURES_BEFORE_WARNING) {
+    const text = `⚠️ ${w.origin} → ${w.destination} could not be checked ${row.failures} times in a row.\n${message}`;
+    await queueMessage(env, w.id, now, null, text);
+  }
+}
+
+/** Unsent messages stay queued until Telegram accepts them. */
+export async function deliverPending(env: Env, now: number): Promise<void> {
+  const { results } = await env.DB.prepare(
+    "SELECT id, message FROM alerts WHERE sent_at IS NULL AND at >= ? ORDER BY at LIMIT 5",
+  )
+    .bind(now - DAY)
+    .all<{ id: number; message: string }>();
+
+  for (const alert of results) {
+    // Claim first, so overlapping runs cannot send a message twice.
+    const claimed = await env.DB.prepare("UPDATE alerts SET sent_at = ? WHERE id = ? AND sent_at IS NULL")
+      .bind(now, alert.id)
+      .run();
+    if (!claimed.meta.changes) continue;
+    try {
+      await sendTelegram(env, alert.message);
+    } catch (error) {
+      await env.DB.prepare("UPDATE alerts SET sent_at = NULL WHERE id = ?").bind(alert.id).run();
+      console.error("Telegram delivery failed:", error instanceof Error ? error.message : error);
+      return;
+    }
+  }
+}
