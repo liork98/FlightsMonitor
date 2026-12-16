@@ -1,7 +1,8 @@
 // Children are always inserted as text or nodes, never as HTML.
+// Falsy ones are skipped, including 0, because the database's booleans are 0 and 1 (`watch.carry_on && …`).
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((child) => child || child === 0));
+  node.append(...children.filter(Boolean));
   return node;
 }
 
