@@ -4,6 +4,7 @@ import { summarize } from "./deal.js";
 import { el } from "./dom.js";
 import { nearbyPicker } from "./nearby-picker.js";
 import { createNotifications } from "./notifications.js";
+import { renderOverview } from "./overview.js";
 import { place } from "./places.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -76,7 +77,8 @@ function actionButtons(watch) {
   ];
 }
 
-function renderWatches(watches) {
+function renderWatches({ watches, intervalHours }) {
+  const now = Date.now();
   // Deals first, paused last.
   const rank = (watch) => {
     if (!watch.active) return 2;
@@ -89,6 +91,8 @@ function renderWatches(watches) {
       onToggle: (open) => (open ? openCards.add(watch.id) : openCards.delete(watch.id)),
       actions: actionButtons(watch),
       editNearby: () => editNearby(watch),
+      intervalHours,
+      now,
     }));
 
   const empty = el("div", { className: "empty" },
@@ -124,7 +128,8 @@ async function refresh() {
   if (request !== refreshes) return; // A newer refresh will show newer data.
   $("#login").hidden = true;
   $("#app").hidden = false;
-  renderWatches(data.watches);
+  renderWatches(data);
+  renderOverview(data, () => notifications.show("history"));
   notifications.render(data);
   renderSettings(data);
 }
@@ -241,6 +246,12 @@ $("#logout").onclick = (event) =>
     await api("logout", "POST");
     showLogin();
   });
+
+// Relative times and prices go stale while the tab or home-screen app is in the background.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || $("#app").hidden) return;
+  refresh().catch((error) => toast(error.message));
+});
 
 refresh().catch((error) => {
   showLogin();

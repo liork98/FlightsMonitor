@@ -67,6 +67,13 @@ Open the address, log in and tap **Send test to Telegram**.
 4. The same deal is not repeated for a week, unless it gets at least 5% cheaper.
 5. If a flight cannot be checked 3 times in a row, you get a warning.
 
+## Reading the dashboard
+
+- **Top:** flights watched, deals now, the best saving against usual, and the next check.
+- **Each flight:** the price with bags, the change since the last check, and the trend, where gray is the usual price.
+  **Alert below** is the price, with bags, that would trigger a Telegram message. `~` means the bag fee is estimated.
+- **Side (below on a phone):** recent alerts, the latest checks and the free searches left.
+
 ## Nearby airports
 
 Choose **Nearby airports** when adding a flight, or inside any flight's card, then a distance and up to 5 airports.

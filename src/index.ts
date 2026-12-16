@@ -103,6 +103,7 @@ async function dashboard(env: Env, now: number) {
       status: alertStatus(alert, notifications, quietNow, now),
     })),
     intervalHours: checkInterval(searchesPerRound) / HOUR,
+    searchesPerRound,
     searchesLeft: left,
     telegramReady: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
     // The URLs are only overridden to use the fake services.

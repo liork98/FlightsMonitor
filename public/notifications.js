@@ -4,7 +4,7 @@ import { place } from "./places.js";
 const $ = (selector) => document.querySelector(selector);
 const THRESHOLDS = [5, 10, 15, 20, 25, 30, 40, 50];
 
-function statusText(status, settings, fake) {
+export function statusText(status, settings, fake) {
   return {
     sent: fake ? "🧪 Not really sent" : "✅ Sent",
     muted: "🔕 Muted",
@@ -14,15 +14,19 @@ function statusText(status, settings, fake) {
   }[status];
 }
 
-function alertItem(alert, settings, fake) {
-  const [title, ...rest] = alert.message.split("\n").filter(Boolean);
-  const readable = title.replace(/\b[A-Z]{3}\b/g, (code) => {
+/** "TLV ⇄ ATH" with flags and city names. */
+export function readableTitle(title) {
+  return title.replace(/\b[A-Z]{3}\b/g, (code) => {
     const { known, flag, city } = place(code);
     return known ? `${flag} ${city}` : code;
   });
+}
+
+function alertItem(alert, settings, fake) {
+  const [title, ...rest] = alert.message.split("\n").filter(Boolean);
   return el("details", { className: "alert" },
     el("summary", {},
-      el("strong", {}, readable),
+      el("strong", {}, readableTitle(title)),
       el("span", {}, rest[0]),
       el("small", {}, `${statusText(alert.status, settings, fake)} · ${shortDateTime(alert.at)}`),
     ),

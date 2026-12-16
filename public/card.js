@@ -1,7 +1,9 @@
 import { priceChart } from "./chart.js";
 import { summarize } from "./deal.js";
 import { dateRange, el, money, shortDateTime } from "./dom.js";
+import { nextCheck, priceStats, timeAgo, tripFacts, untilText } from "./insights.js";
 import { place } from "./places.js";
+import { sparkline } from "./sparkline.js";
 
 const CONNECTIONS = ["Nonstop", "Up to 1 stop", "Up to 2 stops"];
 
@@ -64,21 +66,15 @@ function alternativeLine(alternative) {
   );
 }
 
-function details(watch, usual, actions, editNearby) {
+function details(watch, actions, editNearby) {
   const { verified } = watch;
   return [
     watch.error && el("p", { className: "message problem" }, `⚠️ ${watch.error}`),
     watch.note && el("p", { className: "message" }, `💬 ${watch.note}`),
 
     el("ul", { className: "facts" },
-      fact("🛫", dateRange(watch.earliest, watch.latest)),
-      fact("🌙", watch.round_trip ? nightsText(watch) : "One way"),
-      fact("🔀", watch.max_stops === null ? "Any stops" : CONNECTIONS[watch.max_stops]),
-      fact("👤", `${watch.adults} adult${watch.adults > 1 ? "s" : ""}`),
-      watch.carry_on && fact("🎒", "Carry-on"),
-      watch.checked_bag && fact("🧳", "Checked bag"),
-      watch.notify ? fact("🔔", `At ${watch.threshold}% off`) : fact("🔕", "Muted"),
-      usual && fact("⚖️", `Usually ${money(usual)}`),
+      fact("🛫", `Leave ${dateRange(watch.earliest, watch.latest)}`),
+      fact("🔔", watch.notify ? `Alert at ${watch.threshold}% off` : "Muted"),
     ),
 
     nearbySection(watch, editNearby),
@@ -96,13 +92,61 @@ function details(watch, usual, actions, editNearby) {
   ];
 }
 
-export function watchCard(watch, { open, onToggle, actions, editNearby }) {
-  const { price, usual, caption, estimated, alternative, status } = summarize(watch);
-  const latest = watch.history.at(-1);
+function stat(label, value, className = "") {
+  return el("span", { className: "stat" },
+    el("span", { className: `stat-label ${className}` }, label),
+    el("span", { className: "stat-value" }, value === null ? "—" : money(value)),
+  );
+}
 
-  const when = latest
-    ? dateRange(latest.depart, latest.return_date)
-    : dateRange(watch.earliest, watch.latest);
+function changeText(change) {
+  if (change === null) return null;
+  if (!change) return el("span", {}, "No change since last check");
+  return el("span", { className: change < 0 ? "down" : "" },
+    `${change < 0 ? "↓" : "↑"} ${money(Math.abs(change))} since last check`);
+}
+
+function filterTags(watch) {
+  const tag = (text) => el("span", { className: "tag" }, text);
+  return el("span", { className: "tags" },
+    watch.round_trip ? tag(`🌙 ${nightsText(watch)}`) : tag("➡️ One way"),
+    tag(`🔀 ${watch.max_stops === null ? "Any stops" : CONNECTIONS[watch.max_stops]}`),
+    tag(`👤 ${watch.adults}`),
+    watch.carry_on && tag("🎒 Carry-on"),
+    watch.checked_bag && tag("🧳 Suitcase"),
+    watch.nearby.length && tag(`🧭 +${watch.nearby.length} nearby`),
+    !watch.notify && tag("🔕 Muted"),
+  );
+}
+
+function tripText(watch, now) {
+  const latest = watch.history.at(-1);
+  if (!latest) return `🗓️ Leave ${dateRange(watch.earliest, watch.latest)}`;
+  const { nights, daysAway } = tripFacts(watch, now);
+  return [
+    `🗓️ ${dateRange(latest.depart, latest.return_date)}`,
+    nights && `${nights} night${nights > 1 ? "s" : ""}`,
+    `in ${daysAway} day${daysAway === 1 ? "" : "s"}`,
+  ].filter(Boolean).join(" · ");
+}
+
+function checkedText(watch, intervalHours, now) {
+  const next = nextCheck(watch, intervalHours, now);
+  return [
+    watch.checked_at ? `Checked ${timeAgo(watch.checked_at, now)}` : "Not checked yet",
+    next === null ? "paused" : `next ${untilText(next, now)}`,
+  ].join(" · ");
+}
+
+export function watchCard(watch, { open, onToggle, actions, editNearby, intervalHours, now }) {
+  const { price, caption, estimated, alternative, status } = summarize(watch);
+  const { usual, lowest, alertAt, change } = priceStats(watch);
+
+  const underPrice = [
+    caption && el("span", {}, caption),
+    price !== null && watch.adults > 1 && el("span", {}, `${money(price / watch.adults)} each`),
+    changeText(change),
+  ].filter(Boolean);
 
   const summary = el("summary", {},
     el("span", { className: "route" },
@@ -115,17 +159,26 @@ export function watchCard(watch, { open, onToggle, actions, editNearby }) {
         price === null ? "—" : `${estimated ? "~" : ""}${money(price)}`),
       el("span", { className: `status ${status.tone}` }, `${status.emoji} ${status.text}`),
     ),
+    underPrice.length && el("span", { className: "under-price" }, ...underPrice),
+    // The details have the full chart, so this one hides when the card is open.
+    watch.history.length > 1 && sparkline(watch.history, watch.usual),
+    watch.history.length && el("span", { className: "stats" },
+      stat("Usual", usual, usual !== null && watch.history.length > 1 ? "line-key" : ""),
+      stat("Lowest seen", lowest),
+      stat("Alert below", watch.notify ? alertAt : null),
+    ),
+    el("span", { className: "trip" }, tripText(watch, now)),
+    filterTags(watch),
+    alternativeLine(alternative),
     el("span", { className: "row subline" },
-      el("span", {}, `🗓️ ${when}`, caption && ` · ${caption}`,
-        !watch.notify && el("span", { title: "Notifications muted" }, " · 🔕")),
+      el("span", {}, checkedText(watch, intervalHours, now)),
       el("span", { className: "chevron", ariaHidden: "true" }),
     ),
-    ...[alternativeLine(alternative)].filter(Boolean),
   );
 
   const card = el("details", { className: `watch ${status.tone}`, open },
     summary,
-    el("div", { className: "more" }, ...details(watch, usual, actions, editNearby)),
+    el("div", { className: "more" }, ...details(watch, actions, editNearby).filter(Boolean)),
   );
   card.ontoggle = () => onToggle(card.open);
   return card;

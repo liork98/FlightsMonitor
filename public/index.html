@@ -31,8 +31,14 @@
     <p id="demo" class="message demo" hidden></p>
     <p id="problems" class="message problem" hidden></p>
     <button id="notifications-off" class="banner" hidden></button>
-    <section id="watches" aria-label="Watched flights"></section>
-    <button id="add" class="primary add">＋ New flight</button>
+    <section id="overview" class="overview" aria-label="Overview" hidden></section>
+    <div id="dashboard" class="dashboard">
+      <div class="flights">
+        <section id="watches" aria-label="Watched flights"></section>
+        <button id="add" class="primary add">＋ New flight</button>
+      </div>
+      <aside id="sidebar" class="sidebar" aria-label="Activity" hidden></aside>
+    </div>
   </main>
 
   <dialog id="editor" aria-labelledby="editor-title">
