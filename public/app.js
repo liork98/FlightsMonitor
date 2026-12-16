@@ -101,7 +101,12 @@ function renderWatches(watches) {
 function renderSettings(data) {
   $("#searches").textContent = data.searchesLeft ?? "Not connected";
   $("#interval").textContent = `Every ${data.intervalHours} hours`;
-  $("#telegram").textContent = data.telegramReady ? "✅ Connected" : "Not connected";
+  $("#telegram").textContent = data.fakeTelegram ? "🧪 Fake" : data.telegramReady ? "✅ Connected" : "Not connected";
+  $("#demo").textContent = [
+    data.fakePrices && "🧪 Demo: prices are made up",
+    data.fakeTelegram && "🧪 Telegram is fake, so nothing reaches your phone. To connect it, run: npm run telegram",
+  ].filter(Boolean).join("\n");
+  $("#demo").hidden = !data.fakePrices && !data.fakeTelegram;
 
   // The main screen only mentions setup when something is broken.
   const problems = [

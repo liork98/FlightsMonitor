@@ -105,6 +105,9 @@ async function dashboard(env: Env, now: number) {
     intervalHours: checkInterval(searchesPerRound) / HOUR,
     searchesLeft: left,
     telegramReady: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
+    // The URLs are only overridden to use the fake services.
+    fakeTelegram: Boolean(env.TELEGRAM_URL),
+    fakePrices: Boolean(env.SERPAPI_URL),
   });
 }
 

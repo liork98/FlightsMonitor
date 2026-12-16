@@ -125,7 +125,8 @@ header h1 { margin-right: auto; }
 
 .message { padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 14px; white-space: pre-line; }
 .message.problem, .error { color: var(--danger); }
-#problems { margin-bottom: 14px; }
+#problems, #demo { margin-bottom: 14px; }
+.message.demo { border: 1px dashed var(--muted); }
 .error { font-size: 14px; }
 .error:empty { display: none; }
 

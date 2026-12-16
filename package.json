@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "wrangler dev --test-scheduled",
     "mock": "node scripts/mock.mjs",
+    "telegram": "node scripts/connect-telegram.mjs",
     "db:local": "wrangler d1 migrations apply flights-monitor --local",
     "db:remote": "wrangler d1 migrations apply flights-monitor --remote",
     "typecheck": "tsc",

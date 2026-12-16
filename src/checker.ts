@@ -247,7 +247,10 @@ export async function deliverPending(env: Env, now: number): Promise<void> {
       .run();
     if (!claimed.meta.changes) continue;
     try {
-      await sendTelegram(env, withAge(alert.message, alert.price, alert.at, now));
+      const message = withAge(alert.message, alert.price, alert.at, now);
+      // A made-up price must not look like a deal someone could book.
+      const fakePrices = Boolean(env.SERPAPI_URL) && alert.price !== null;
+      await sendTelegram(env, fakePrices ? `🧪 DEMO, not a real price\n\n${message}` : message);
     } catch (error) {
       await env.DB.prepare("UPDATE alerts SET sent_at = NULL WHERE id = ?").bind(alert.id).run();
       console.error("Telegram delivery failed:", error instanceof Error ? error.message : error);

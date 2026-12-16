@@ -127,6 +127,8 @@ npm run mock                     # in one terminal
 npm run dev                      # in another, then open http://localhost:8787
 ```
 
+- Get real Telegram messages from the local site: `npm run telegram`, in a normal Terminal window.
+  Scheduled checks don't run locally, so use **Check** on a flight.
 - Change the fake price: `curl "127.0.0.1:8799/control?price=700"`
 - Run the scheduled job: `curl "localhost:8787/__scheduled"`
 - Airport names and flags: `public/airports.js`, search data: `public/airport-details.js`, coordinates: `public/airport-locations.js`, all from the public-domain [OurAirports](https://ourairports.com/data/) list
