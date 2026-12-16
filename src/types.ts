@@ -28,9 +28,20 @@ export interface WatchInput {
   threshold: number;
 }
 
+export interface NotificationSettings {
+  enabled: number;
+  price_drops: number;
+  problems: number;
+  quiet: number;
+  /** HH:MM, Israel time. */
+  quiet_from: string;
+  quiet_until: string;
+}
+
 export interface Watch extends WatchInput {
   id: number;
   active: number;
+  notify: number;
   created_at: number;
   checked_at: number | null;
   locked_until: number;

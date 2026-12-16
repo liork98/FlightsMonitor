@@ -67,6 +67,18 @@ Open the address, log in and tap **Send test to Telegram**.
 4. The same deal is not repeated for a week, unless it gets at least 5% cheaper.
 5. If a flight cannot be checked 3 times in a row, you get a warning.
 
+## Managing notifications
+
+Tap 🔔, then **Manage**:
+
+- **Telegram alerts:** turns everything on or off. Flights are still checked.
+- **Price drops / Problems:** choose which kinds of message you get.
+- **Quiet hours:** in Israel time. Alerts found then are sent when they end, saying how old the price is.
+- **Per flight:** mute a flight, or change how big a drop must be.
+
+Muted alerts appear in History but are never sent later. When you unmute, a drop that is still on is reported at the
+next check. A test message is always sent, whatever the settings.
+
 ## The free plan
 
 SerpApi gives 250 searches a month. About 180 go to scans and the rest to luggage lookups and confirming drops.

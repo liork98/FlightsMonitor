@@ -25,10 +25,11 @@
   <main id="app" hidden>
     <header>
       <h1>✈️ Flights</h1>
-      <button id="show-alerts" class="icon" aria-label="Alerts">🔔</button>
+      <button id="show-notifications" class="icon" aria-label="Notifications">🔔</button>
       <button id="show-settings" class="icon" aria-label="Settings">⚙️</button>
     </header>
     <p id="problems" class="message problem" hidden></p>
+    <button id="notifications-off" class="banner" hidden></button>
     <section id="watches" aria-label="Watched flights"></section>
     <button id="add" class="primary add">＋ New flight</button>
   </main>
@@ -91,12 +92,60 @@
     </form>
   </dialog>
 
-  <dialog id="alerts" aria-labelledby="alerts-title">
+  <dialog id="notifications" aria-labelledby="notifications-title">
     <div class="dialog-head">
-      <h2 id="alerts-title">🔔 Alerts</h2>
+      <h2 id="notifications-title">🔔 Notifications</h2>
       <button class="icon" data-close aria-label="Close">✕</button>
     </div>
-    <div id="alert-list"></div>
+    <div class="tabs">
+      <button data-tab="history" aria-pressed="true">History</button>
+      <button data-tab="manage" aria-pressed="false">Manage</button>
+    </div>
+
+    <section id="history-tab">
+      <div id="alert-list"></div>
+      <button id="clear-history" class="link">Clear history</button>
+    </section>
+
+    <section id="manage-tab" hidden>
+      <div class="group">
+        <label class="option">
+          <span>💬 Telegram alerts<small id="delivery"></small></span>
+          <input data-setting="enabled" type="checkbox" role="switch">
+        </label>
+      </div>
+
+      <fieldset id="notification-options" class="plain">
+        <legend class="sr-only">What and when to notify</legend>
+        <div class="group">
+          <label class="option">
+            <span>🔥 Price drops</span>
+            <input data-setting="price_drops" type="checkbox" role="switch">
+          </label>
+          <label class="option">
+            <span>⚠️ Problems<small>When a flight can't be checked</small></span>
+            <input data-setting="problems" type="checkbox" role="switch">
+          </label>
+        </div>
+
+        <div class="group">
+          <label class="option">
+            <span>🌙 Quiet hours<small>Alerts wait until they end</small></span>
+            <input data-setting="quiet" type="checkbox" role="switch">
+          </label>
+          <div id="quiet-times" class="times" hidden>
+            <label>From <input data-setting="quiet_from" type="time" required></label>
+            <label>Until <input data-setting="quiet_until" type="time" required></label>
+            <p class="hint">Israel time</p>
+          </div>
+        </div>
+
+        <h3 id="flights-heading">Per flight</h3>
+        <div id="flight-notifications" class="group"></div>
+      </fieldset>
+
+      <button id="test-telegram" class="wide">📨 Send a test message</button>
+    </section>
   </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">
@@ -110,7 +159,6 @@
       <dt>💬 Telegram</dt><dd id="telegram"></dd>
     </dl>
     <div class="stack">
-      <button id="test-telegram">📨 Send a test message</button>
       <button id="logout">👋 Log out</button>
     </div>
   </dialog>

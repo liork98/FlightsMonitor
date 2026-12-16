@@ -1,11 +1,12 @@
 import * as auth from "./auth.ts";
 import { checkInterval, MAX_SEARCHES_PER_ROUND, scanCost } from "./budget.ts";
 import { checkNextDue, checkWatch, claim, deliverPending } from "./checker.ts";
+import { GIVE_UP_AFTER, isMuted, isQuiet, loadSettings, START_FRESH, updateSettings } from "./notifications.ts";
 import { usualPrice, WINDOW } from "./rules.ts";
 import { searchesLeft } from "./serpapi.ts";
 import { sendTelegram } from "./telegram.ts";
 import { DAY, HOUR } from "./time.ts";
-import type { Env, Watch } from "./types.ts";
+import type { Env, NotificationSettings, Watch } from "./types.ts";
 import { InputError, parseThreshold, parseWatch } from "./validation.ts";
 
 const HISTORY_SHOWN = 60 * DAY;
@@ -33,14 +34,39 @@ async function login(request: Request, env: Env, url: URL, now: number) {
   return json({ ok: true }, 200, { "set-cookie": await auth.sessionCookie(env, url, now) });
 }
 
+interface AlertRow {
+  id: number;
+  at: number;
+  price: number | null;
+  message: string;
+  sent_at: number | null;
+  muted: number;
+  notify: number;
+}
+
+function alertStatus(alert: AlertRow, settings: NotificationSettings, quietNow: boolean, now: number) {
+  if (alert.sent_at) return "sent";
+  if (alert.muted) return "muted";
+  if (alert.at < now - GIVE_UP_AFTER) return "failed";
+  // Still queued, but the current settings will drop it when delivery next runs.
+  if (isMuted(settings, alert.notify, alert.price)) return "muted";
+  return quietNow ? "held" : "waiting";
+}
+
 async function dashboard(env: Env, now: number) {
   const [watchRows, priceRows, alertRows] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM watches ORDER BY created_at DESC"),
     env.DB.prepare("SELECT watch_id, at, price, depart, return_date FROM prices WHERE at >= ? ORDER BY at").bind(
       now - HISTORY_SHOWN,
     ),
-    env.DB.prepare("SELECT id, at, message, sent_at FROM alerts ORDER BY at DESC LIMIT 20"),
+    env.DB.prepare(
+      `SELECT a.id, a.at, a.price, a.message, a.sent_at, a.muted, w.notify
+       FROM alerts a JOIN watches w ON w.id = a.watch_id WHERE a.hidden = 0 ORDER BY a.at DESC LIMIT 30`,
+    ),
   ]);
+  const notifications = await loadSettings(env);
+  const quietNow = isQuiet(notifications, now);
+  const alerts = alertRows!.results as AlertRow[];
   const watches = watchRows!.results as Watch[];
   const prices = priceRows!.results as { watch_id: number; at: number; price: number }[];
 
@@ -63,7 +89,13 @@ async function dashboard(env: Env, now: number) {
         verified: verified_json ? JSON.parse(verified_json) : null,
       };
     }),
-    alerts: alertRows!.results,
+    notifications,
+    alerts: alerts.map((alert) => ({
+      id: alert.id,
+      at: alert.at,
+      message: alert.message,
+      status: alertStatus(alert, notifications, quietNow, now),
+    })),
     intervalHours: checkInterval(searchesPerRound) / HOUR,
     searchesLeft: left,
     telegramReady: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
@@ -95,13 +127,24 @@ async function createWatch(request: Request, env: Env, now: number) {
 
 async function updateWatch(request: Request, env: Env, watch: Watch) {
   const body = await readBody(request);
-  const threshold = body.threshold === undefined ? watch.threshold : parseThreshold(body.threshold);
-  const active = typeof body.active === "boolean" ? Number(body.active) : watch.active;
+  const threshold = body.threshold === undefined ? null : parseThreshold(body.threshold);
+  const active = typeof body.active === "boolean" ? Number(body.active) : null;
+  const notify = typeof body.notify === "boolean" ? Number(body.notify) : null;
   if (active && !watch.active && !(await hasRoomFor(env, scanCost(watch)))) return fail(NO_ROOM, 409);
 
-  await env.DB.prepare("UPDATE watches SET threshold = ?, active = ?, retry_at = 0 WHERE id = ?")
-    .bind(threshold, active, watch.id)
-    .run();
+  // Only the given fields change, so quick taps on different controls don't undo each other.
+  const statements = [
+    env.DB.prepare(
+      `UPDATE watches SET threshold = COALESCE(?1, threshold), active = COALESCE(?2, active),
+         notify = COALESCE(?3, notify), retry_at = CASE WHEN ?2 = 1 THEN 0 ELSE retry_at END
+       WHERE id = ?4`,
+    ).bind(threshold, active, notify, watch.id),
+  ];
+  // Re-judge the current price under the new rules.
+  if ((notify && !watch.notify) || (threshold !== null && threshold !== watch.threshold)) {
+    statements.push(env.DB.prepare(`UPDATE watches SET ${START_FRESH} WHERE id = ?`).bind(watch.id));
+  }
+  await env.DB.batch(statements);
   return json({ ok: true });
 }
 
@@ -123,6 +166,17 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
 
   if (route === "GET /api/dashboard") return dashboard(env, now);
   if (route === "POST /api/watches") return createWatch(request, env, now);
+  if (route === "PATCH /api/notifications") {
+    await updateSettings(env, await readBody(request));
+    return json({ ok: true });
+  }
+  if (route === "DELETE /api/alerts") {
+    // Alerts that are still waiting to be sent stay.
+    await env.DB.prepare("UPDATE alerts SET hidden = 1 WHERE sent_at IS NOT NULL OR muted = 1 OR at < ?")
+      .bind(now - GIVE_UP_AFTER)
+      .run();
+    return json({ ok: true });
+  }
   if (route === "POST /api/test-telegram") {
     try {
       await sendTelegram(env, "✅ Flights Monitor is connected. Price drops will arrive here.");

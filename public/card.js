@@ -35,7 +35,7 @@ function details(watch, usual, actions) {
       fact("👤", `${watch.adults} adult${watch.adults > 1 ? "s" : ""}`),
       watch.carry_on && fact("🎒", "Carry-on"),
       watch.checked_bag && fact("🧳", "Checked bag"),
-      fact("🔔", `At ${watch.threshold}% off`),
+      watch.notify ? fact("🔔", `At ${watch.threshold}% off`) : fact("🔕", "Muted"),
       usual && fact("⚖️", `Usually ${money(usual)}`),
     ),
 
@@ -72,7 +72,8 @@ export function watchCard(watch, { open, onToggle, actions }) {
       el("span", { className: `status ${status.tone}` }, `${status.emoji} ${status.text}`),
     ),
     el("span", { className: "row subline" },
-      el("span", {}, `🗓️ ${when}`, caption && ` · ${caption}`),
+      el("span", {}, `🗓️ ${when}`, caption && ` · ${caption}`,
+        !watch.notify && el("span", { title: "Notifications muted" }, " · 🔕")),
       el("span", { className: "chevron", ariaHidden: "true" }),
     ),
   );

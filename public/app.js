@@ -1,7 +1,8 @@
 import { airportPicker } from "./airport-picker.js";
 import { watchCard } from "./card.js";
 import { summarize } from "./deal.js";
-import { el, shortDateTime } from "./dom.js";
+import { el } from "./dom.js";
+import { createNotifications } from "./notifications.js";
 import { place } from "./places.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -65,12 +66,7 @@ function actionButtons(watch) {
       await api(path, "PATCH", { active: !watch.active });
       await refresh();
     }),
-    button("🔔", "Alert %", async () => {
-      const value = prompt("Alert when the price drops by what percent? (5-70)", watch.threshold);
-      if (value === null) return;
-      await api(path, "PATCH", { threshold: Number(value) });
-      await refresh();
-    }),
+    button(watch.notify ? "🔔" : "🔕", "Notify", () => notifications.show("manage", watch.id)),
     button("🗑️", "Delete", async () => {
       if (!confirm(`Stop watching ${place(watch.origin).city} to ${place(watch.destination).city}?`)) return;
       await api(path, "DELETE");
@@ -96,30 +92,6 @@ function renderWatches(watches) {
   $("#watches").replaceChildren(...(cards.length ? cards : [empty]));
 }
 
-function renderAlerts(alerts) {
-  const items = alerts.map((alert) => {
-    const [title, ...rest] = alert.message.split("\n").filter(Boolean);
-    const readable = title.replace(/\b[A-Z]{3}\b/g, (code) => {
-      const { known, flag, city } = place(code);
-      return known ? `${flag} ${city}` : code;
-    });
-    return el("details", { className: "alert" },
-      el("summary", {},
-        el("strong", {}, readable),
-        el("span", {}, rest[0]),
-        el("small", {}, shortDateTime(alert.at), !alert.sent_at && " · not sent to Telegram"),
-      ),
-      el("p", { className: "pre" }, rest.slice(1).join("\n")),
-    );
-  });
-
-  const empty = el("div", { className: "empty" },
-    el("span", { className: "big-emoji" }, "😴"),
-    el("p", {}, "No drops yet"),
-  );
-  $("#alert-list").replaceChildren(...(items.length ? items : [empty]));
-}
-
 function renderSettings(data) {
   $("#searches").textContent = data.searchesLeft ?? "Not connected";
   $("#interval").textContent = `Every ${data.intervalHours} hours`;
@@ -134,12 +106,15 @@ function renderSettings(data) {
   $("#problems").hidden = !problems.length;
 }
 
+let refreshes = 0;
 async function refresh() {
+  const request = ++refreshes;
   const data = await api("dashboard");
+  if (request !== refreshes) return; // A newer refresh will show newer data.
   $("#login").hidden = true;
   $("#app").hidden = false;
   renderWatches(data.watches);
-  renderAlerts(data.alerts);
+  notifications.render(data);
   renderSettings(data);
 }
 
@@ -176,7 +151,9 @@ $("#add").onclick = () => {
   $("#form-error").textContent = "";
   $("#editor").showModal();
 };
-$("#show-alerts").onclick = () => $("#alerts").showModal();
+const notifications = createNotifications({ api, refresh, toast, run });
+$("#show-notifications").onclick = () => notifications.show("history");
+$("#notifications-off").onclick = () => notifications.show("manage");
 $("#show-settings").onclick = () => $("#settings").showModal();
 for (const button of document.querySelectorAll("[data-close]")) {
   button.onclick = () => button.closest("dialog").close();
@@ -215,12 +192,6 @@ watchForm.onsubmit = (event) => {
     toast("👀 Watching! The first check is within 15 minutes.");
   });
 };
-
-$("#test-telegram").onclick = (event) =>
-  run(event.currentTarget, async () => {
-    await api("test-telegram", "POST");
-    toast("📨 Sent. Check Telegram.");
-  });
 
 $("#logout").onclick = (event) =>
   run(event.currentTarget, async () => {

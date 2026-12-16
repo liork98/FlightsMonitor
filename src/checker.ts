@@ -1,4 +1,5 @@
 import { checkInterval, scanCost } from "./budget.ts";
+import { GIVE_UP_AFTER, isMuted, isQuiet, loadSettings, withAge } from "./notifications.ts";
 import { isDrop, isWorthRepeating, usualPrice, WINDOW } from "./rules.ts";
 import { cheapestDates, requiredBags, searchesLeft, verify, verifyCost } from "./serpapi.ts";
 import { dropMessage, sendTelegram } from "./telegram.ts";
@@ -133,23 +134,32 @@ async function scan(env: Env, w: Watch, now: number): Promise<void> {
     return;
   }
 
+  // An alert that was muted never reached you, so it only blocks repeats while still muted.
+  const muted = await mutedNow(env, w.id, total);
   const last = await env.DB.prepare(
-    "SELECT MIN(price) AS price FROM alerts WHERE watch_id = ? AND at >= ? AND price IS NOT NULL",
+    "SELECT MIN(price) AS price FROM alerts WHERE watch_id = ? AND at >= ? AND price IS NOT NULL AND muted <= ?",
   )
-    .bind(w.id, now - WINDOW)
+    .bind(w.id, now - WINDOW, Number(muted))
     .first<{ price: number | null }>();
   if (!isWorthRepeating(total, last?.price ?? null)) return;
 
-  await queueMessage(env, w.id, now, total, dropMessage(w, quote, total, usualTotal));
+  await queueMessage(env, w.id, now, total, dropMessage(w, quote, total, usualTotal), muted);
 }
 
 async function setNote(env: Env, id: number, note: string) {
   await env.DB.prepare("UPDATE watches SET note = ? WHERE id = ?").bind(note, id).run();
 }
 
-async function queueMessage(env: Env, id: number, now: number, price: number | null, message: string) {
-  await env.DB.prepare("INSERT INTO alerts (watch_id, at, price, message) VALUES (?, ?, ?, ?)")
-    .bind(id, now, price, message)
+async function mutedNow(env: Env, id: number, price: number | null): Promise<boolean> {
+  // Read now, because the check that led here can take a minute.
+  const settings = await loadSettings(env);
+  const watch = await env.DB.prepare("SELECT notify FROM watches WHERE id = ?").bind(id).first<{ notify: number }>();
+  return isMuted(settings, watch?.notify ?? 0, price);
+}
+
+async function queueMessage(env: Env, id: number, now: number, price: number | null, message: string, muted: boolean) {
+  await env.DB.prepare("INSERT INTO alerts (watch_id, at, price, message, muted) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, now, price, message, Number(muted))
     .run();
 }
 
@@ -163,26 +173,34 @@ async function recordFailure(env: Env, w: Watch, now: number, message: string) {
   // Otherwise a broken monitor looks exactly like "no drops".
   if (row?.failures === FAILURES_BEFORE_WARNING) {
     const text = `⚠️ ${w.origin} → ${w.destination} could not be checked ${row.failures} times in a row.\n${message}`;
-    await queueMessage(env, w.id, now, null, text);
+    await queueMessage(env, w.id, now, null, text, await mutedNow(env, w.id, null));
   }
 }
 
-/** Unsent messages stay queued until Telegram accepts them. */
+/** Unsent messages stay queued through quiet hours and until Telegram accepts them. */
 export async function deliverPending(env: Env, now: number): Promise<void> {
   const { results } = await env.DB.prepare(
-    "SELECT id, message FROM alerts WHERE sent_at IS NULL AND at >= ? ORDER BY at LIMIT 5",
+    `SELECT a.id, a.at, a.price, a.message, w.notify FROM alerts a JOIN watches w ON w.id = a.watch_id
+     WHERE a.sent_at IS NULL AND a.muted = 0 AND a.at >= ? ORDER BY a.at LIMIT 5`,
   )
-    .bind(now - DAY)
-    .all<{ id: number; message: string }>();
+    .bind(now - GIVE_UP_AFTER)
+    .all<{ id: number; at: number; price: number | null; message: string; notify: number }>();
+  if (!results.length) return;
 
+  const settings = await loadSettings(env);
   for (const alert of results) {
+    if (isMuted(settings, alert.notify, alert.price)) {
+      await env.DB.prepare("UPDATE alerts SET muted = 1 WHERE id = ?").bind(alert.id).run();
+      continue;
+    }
+    if (isQuiet(settings, now)) continue;
     // Claim first, so overlapping runs cannot send a message twice.
     const claimed = await env.DB.prepare("UPDATE alerts SET sent_at = ? WHERE id = ? AND sent_at IS NULL")
       .bind(now, alert.id)
       .run();
     if (!claimed.meta.changes) continue;
     try {
-      await sendTelegram(env, alert.message);
+      await sendTelegram(env, withAge(alert.message, alert.price, alert.at, now));
     } catch (error) {
       await env.DB.prepare("UPDATE alerts SET sent_at = NULL WHERE id = ?").bind(alert.id).run();
       console.error("Telegram delivery failed:", error instanceof Error ? error.message : error);

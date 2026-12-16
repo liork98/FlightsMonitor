@@ -11,6 +11,15 @@ const israelDate = new Intl.DateTimeFormat("en-CA", {
 
 export const todayInIsrael = (now: number) => israelDate.format(now);
 
+const israelTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jerusalem",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export const timeInIsrael = (now: number) => israelTime.format(now);
+
 export const addDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 

@@ -7,6 +7,7 @@
   --line: #dfe2e7;
   --series: #2a78d6;
   --action: #1c5cab;
+  --switch-on: #23864f;
   --deal: #11683a;
   --deal-soft: #dff5e7;
   --danger: #b42323;
@@ -207,6 +208,77 @@ label { display: grid; gap: 5px; min-width: 0; font-size: 14px; }
 }
 .toggle input:checked + span { border-color: var(--series); }
 .toggle input:focus-visible + span { outline: 2px solid var(--series); outline-offset: 2px; }
+
+/* Notifications */
+#notifications { margin-top: max(10px, 8dvh); }
+.tabs { display: flex; gap: 4px; margin-bottom: 14px; padding: 4px; border-radius: 16px; background: var(--soft); }
+.tabs button { flex: 1; min-height: 40px; border-radius: 12px; background: transparent; color: var(--muted); font-size: 15px; }
+.tabs button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
+
+.group { margin-bottom: 12px; padding: 0 12px; border-radius: 16px; background: var(--soft); }
+.group > * + * { border-top: 1px solid var(--line); }
+.group:empty { display: none; }
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 58px;
+  padding: 8px 0;
+  font-size: 15px;
+  cursor: pointer;
+}
+.option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.option small { display: block; color: var(--muted); font-size: 12px; }
+
+input[role="switch"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 99px;
+  background: var(--muted);
+  cursor: pointer;
+}
+input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform .15s;
+}
+input[role="switch"]:checked { background: var(--switch-on); }
+input[role="switch"]:checked::after { transform: translateX(20px); }
+input[role="switch"]:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+
+fieldset.plain { min-width: 0; margin: 0; padding: 0; border: 0; }
+fieldset.plain:disabled { opacity: .45; }
+fieldset.plain:disabled * { cursor: default; }
+
+.times { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 10px 0; }
+.times input { background: var(--surface); }
+.times .hint { grid-column: 1 / -1; min-height: 0; }
+
+h3 { margin: 18px 0 8px; font-size: 14px; color: var(--muted); }
+.flight-row { padding: 2px 0; }
+.flight-row .option { min-height: 50px; }
+.threshold { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; color: var(--muted); }
+.threshold select { width: auto; min-height: 44px; padding-top: 6px; padding-bottom: 6px; background-color: var(--surface); color: var(--ink); }
+
+.wide { width: 100%; }
+.link { width: 100%; background: transparent; color: var(--muted); font-size: 14px; }
+.banner { width: 100%; margin-bottom: 14px; font-size: 14px; background: var(--surface); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Airport search */
 .picker { display: grid; gap: 5px; }
