@@ -18,6 +18,20 @@ function airport(value: unknown, name: string): string {
   return code;
 }
 
+const MAX_NEARBY = 5;
+
+export function parseNearby(value: unknown, origin: string, destination: string): string {
+  if (value === undefined) return "";
+  if (!Array.isArray(value) || value.length > MAX_NEARBY) {
+    throw new InputError(`Choose up to ${MAX_NEARBY} nearby airports`);
+  }
+  const codes = value.map((code) => airport(code, "Nearby airport"));
+  if (codes.includes(origin) || codes.includes(destination)) {
+    throw new InputError("Nearby airports must differ from the route's own airports");
+  }
+  return [...new Set(codes)].join(",");
+}
+
 export const parseThreshold = (value: unknown) => integer(value, "Drop percent", 5, 70);
 
 export function parseWatch(body: Record<string, unknown>, now: number): WatchInput {
@@ -53,5 +67,6 @@ export function parseWatch(body: Record<string, unknown>, now: number): WatchInp
     carry_on: Number(body.carry_on === true),
     checked_bag: Number(body.checked_bag === true),
     threshold: parseThreshold(body.threshold),
+    nearby: parseNearby(body.nearby, origin, destination),
   };
 }

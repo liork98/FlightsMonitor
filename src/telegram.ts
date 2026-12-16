@@ -17,13 +17,14 @@ export async function sendTelegram(env: Env, text: string): Promise<void> {
 
 const shekels = (value: number) => `₪${Math.round(value).toLocaleString("en-US")}`;
 
-export function dropMessage(w: WatchInput, quote: Quote, total: number, usual: number): string {
+export function dropMessage(w: WatchInput, quote: Quote, total: number, usual: number, insteadOf?: string): string {
   const bags = [w.carry_on && "carry-on", w.checked_bag && "checked bag"].filter(Boolean).join(" + ");
   const stops = quote.stops === 0 ? "nonstop" : `${quote.stops} stop${quote.stops > 1 ? "s" : ""}`;
   return [
     `✈️ Price drop: ${w.origin} ${w.round_trip ? "⇄" : "→"} ${w.destination}`,
     "",
     `${shekels(total)}, ${Math.round((1 - total / usual) * 100)}% below the usual ${shekels(usual)}`,
+    ...(insteadOf ? [`🧭 Nearby airport instead of ${insteadOf}. Getting from there is not included.`] : []),
     quote.returnDate ? `${quote.depart} to ${quote.returnDate}` : quote.depart,
     `${quote.airline}, ${stops}${w.round_trip ? " outbound" : ""}`,
     `Total for ${w.adults} adult${w.adults > 1 ? "s" : ""}${bags ? `, including ${bags}` : ", luggage not included"}`,

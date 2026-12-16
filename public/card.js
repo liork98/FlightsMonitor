@@ -22,7 +22,49 @@ function nightsText(watch) {
   return watch.min_nights === 1 ? "1 night" : `${watch.min_nights} nights`;
 }
 
-function details(watch, usual, actions) {
+function googleFlightsLink(watch, option) {
+  const back = option.return_date ? ` through ${option.return_date}` : " one way";
+  const query = `Flights to ${option.airport} from ${watch.origin} on ${option.depart}${back}`;
+  return `https://www.google.com/travel/flights?${new URLSearchParams({ q: query, curr: "ILS", hl: "en" })}`;
+}
+
+function nearbySection(watch, edit) {
+  const sorted = [...watch.nearby].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+  const rows = sorted.map((option) => {
+    const { flag, city } = place(option.airport);
+    const name = el("span", {}, `${flag} ${city} `, el("small", {}, option.airport));
+    return option.price === null
+      ? el("div", { className: "nearby-row" }, name,
+          el("span", { className: "muted" }, watch.history.length ? "No price" : "Not checked yet"))
+      : el("a", { className: "nearby-row", href: googleFlightsLink(watch, option), target: "_blank", rel: "noopener noreferrer" },
+          name, el("strong", {}, `${money(option.price)} ↗`));
+  });
+
+  const button = el("button", { className: "nearby-edit" },
+    el("span", {}, "🧭 Nearby airports"),
+    el("span", { className: "muted" }, watch.nearby.length ? "Edit ›" : "Off ›"),
+  );
+  button.onclick = edit;
+
+  return el("div", { className: "nearby" },
+    button,
+    ...rows,
+    watch.nearby_error && el("p", { className: "message problem" }, `⚠️ ${watch.nearby_error}`),
+    rows.length > 0 && el("p", { className: "hint" }, "Same dates, before bags. Getting from there isn't included."),
+  );
+}
+
+function alternativeLine(alternative) {
+  if (!alternative) return null;
+  const { airport, price, estimated, saving, isDrop } = alternative;
+  const { flag, city } = place(airport);
+  return el("span", { className: `alternative${isDrop ? " deal" : ""}` },
+    el("span", {}, `${isDrop ? "🔥" : "💡"} Fly to ${flag} ${city} ${estimated ? "~" : ""}${money(price)}`),
+    el("span", {}, `save ${money(saving)}`),
+  );
+}
+
+function details(watch, usual, actions, editNearby) {
   const { verified } = watch;
   return [
     watch.error && el("p", { className: "message problem" }, `⚠️ ${watch.error}`),
@@ -39,6 +81,8 @@ function details(watch, usual, actions) {
       usual && fact("⚖️", `Usually ${money(usual)}`),
     ),
 
+    nearbySection(watch, editNearby),
+
     watch.history.length > 1 && el("p", { className: "chart-title" }, "Price history, before bags"),
     watch.history.length > 1 && priceChart(watch.history),
 
@@ -52,8 +96,8 @@ function details(watch, usual, actions) {
   ];
 }
 
-export function watchCard(watch, { open, onToggle, actions }) {
-  const { price, usual, caption, estimated, status } = summarize(watch);
+export function watchCard(watch, { open, onToggle, actions, editNearby }) {
+  const { price, usual, caption, estimated, alternative, status } = summarize(watch);
   const latest = watch.history.at(-1);
 
   const when = latest
@@ -76,11 +120,12 @@ export function watchCard(watch, { open, onToggle, actions }) {
         !watch.notify && el("span", { title: "Notifications muted" }, " · 🔕")),
       el("span", { className: "chevron", ariaHidden: "true" }),
     ),
+    ...[alternativeLine(alternative)].filter(Boolean),
   );
 
   const card = el("details", { className: `watch ${status.tone}`, open },
     summary,
-    el("div", { className: "more" }, ...details(watch, usual, actions)),
+    el("div", { className: "more" }, ...details(watch, usual, actions, editNearby)),
   );
   card.ontoggle = () => onToggle(card.open);
   return card;

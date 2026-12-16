@@ -67,6 +67,19 @@ Open the address, log in and tap **Send test to Telegram**.
 4. The same deal is not repeated for a week, unless it gets at least 5% cheaper.
 5. If a flight cannot be checked 3 times in a row, you get a warning.
 
+## Nearby airports
+
+Choose **Nearby airports** when adding a flight, or inside any flight's card, then a distance and up to 5 airports.
+Other cities and countries count.
+
+- It costs one extra search per check for all of them together, so checks are a bit less frequent.
+- They are priced on the destination's cheapest dates, not across the whole period.
+- You get an alert when one of them drops against its own usual price and is cheaper than the destination.
+  One that is simply always cheaper is shown on the card, without an alert.
+- Getting from that airport to your destination is not included. Their usual bag cost is taken from the destination.
+- Countries that Israelis can't enter, and Ercan airport, are not suggested. The list is in
+  `public/airport-nearby.js` and may go out of date.
+
 ## Managing notifications
 
 Tap 🔔, then **Manage**:
@@ -101,7 +114,7 @@ The most is 11 searches per round. **Check now** also uses searches.
 - SerpApi gives luggage fees as text. If the text is unclear, there is no alert and the site shows why.
   The fees are estimates, so check before paying.
 - A departure period can be up to 62 days.
-- Each watch is for one airport. To cover all of London, add a watch per airport.
+- The search over the whole period covers one airport. Nearby airports are compared on its cheapest dates.
 - Airport search is in English.
 
 ## Development
@@ -116,5 +129,5 @@ npm run dev                      # in another, then open http://localhost:8787
 
 - Change the fake price: `curl "127.0.0.1:8799/control?price=700"`
 - Run the scheduled job: `curl "localhost:8787/__scheduled"`
-- Airport names and flags: `public/airports.js`, search data: `public/airport-details.js`, both from the public-domain [OurAirports](https://ourairports.com/data/) list
+- Airport names and flags: `public/airports.js`, search data: `public/airport-details.js`, coordinates: `public/airport-locations.js`, all from the public-domain [OurAirports](https://ourairports.com/data/) list
 - Tests: `npm test` and `npm run typecheck`

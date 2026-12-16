@@ -209,6 +209,44 @@ label { display: grid; gap: 5px; min-width: 0; font-size: 14px; }
 .toggle input:checked + span { border-color: var(--series); }
 .toggle input:focus-visible + span { outline: 2px solid var(--series); outline-offset: 2px; }
 
+/* Nearby airports */
+.alternative {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-size: 14px;
+}
+.alternative.deal { background: var(--deal-soft); color: var(--deal); }
+
+.nearby { display: grid; }
+.nearby-edit { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.nearby-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  font-size: 14px;
+}
+.nearby-row small, .muted { color: var(--muted); }
+.nearby .hint, .nearby .message { margin-top: 6px; }
+
+.nearby-picker { display: grid; gap: 6px; }
+.nearby-picker .hint { min-height: 0; }
+.nearby-picker .hint:empty, .nearby-options:empty { display: none; }
+.nearby-options .group { max-height: min(296px, 40dvh); margin: 0; overflow-y: auto; }
+.nearby-options .option-flag { flex: none; }
+.nearby-options input { flex: none; width: 24px; height: 24px; min-height: 0; margin: 0; accent-color: var(--action); }
+.nearby-options input:disabled { opacity: .3; }
+
 /* Notifications */
 #notifications { margin-top: max(10px, 8dvh); }
 .tabs { display: flex; gap: 4px; margin-bottom: 14px; padding: 4px; border-radius: 16px; background: var(--soft); }

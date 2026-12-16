@@ -60,6 +60,7 @@
         </div>
         <span id="destination-hint" class="hint" aria-live="polite"></span>
       </div>
+      <div id="new-nearby" class="nearby-picker"></div>
       <div class="pair dates">
         <label>🛫 Leave from <input name="earliest" type="date" required></label>
         <label>📅 Leave until <input name="latest" type="date" required></label>
@@ -146,6 +147,19 @@
 
       <button id="test-telegram" class="wide">📨 Send a test message</button>
     </section>
+  </dialog>
+
+  <dialog id="nearby-editor" aria-labelledby="nearby-title">
+    <div class="dialog-head">
+      <h2 id="nearby-title">🧭 Nearby airports</h2>
+      <button class="icon" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="stack">
+      <p id="nearby-route" class="hint"></p>
+      <div id="saved-nearby" class="nearby-picker"></div>
+      <p id="nearby-error" class="error" role="alert"></p>
+      <button id="save-nearby" class="primary">Save</button>
+    </div>
   </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">

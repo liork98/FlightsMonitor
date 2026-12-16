@@ -1,13 +1,14 @@
 import * as auth from "./auth.ts";
 import { checkInterval, MAX_SEARCHES_PER_ROUND, scanCost } from "./budget.ts";
 import { checkNextDue, checkWatch, claim, deliverPending } from "./checker.ts";
+import { nearbySummary } from "./nearby.ts";
 import { GIVE_UP_AFTER, isMuted, isQuiet, loadSettings, START_FRESH, updateSettings } from "./notifications.ts";
 import { usualPrice, WINDOW } from "./rules.ts";
 import { searchesLeft } from "./serpapi.ts";
 import { sendTelegram } from "./telegram.ts";
 import { DAY, HOUR } from "./time.ts";
-import type { Env, NotificationSettings, Watch } from "./types.ts";
-import { InputError, parseThreshold, parseWatch } from "./validation.ts";
+import type { Env, NearbyPrice, NotificationSettings, Watch } from "./types.ts";
+import { InputError, parseNearby, parseThreshold, parseWatch } from "./validation.ts";
 
 const HISTORY_SHOWN = 60 * DAY;
 
@@ -54,7 +55,7 @@ function alertStatus(alert: AlertRow, settings: NotificationSettings, quietNow: 
 }
 
 async function dashboard(env: Env, now: number) {
-  const [watchRows, priceRows, alertRows] = await env.DB.batch([
+  const [watchRows, priceRows, alertRows, nearbyRows] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM watches ORDER BY created_at DESC"),
     env.DB.prepare("SELECT watch_id, at, price, depart, return_date FROM prices WHERE at >= ? ORDER BY at").bind(
       now - HISTORY_SHOWN,
@@ -63,6 +64,10 @@ async function dashboard(env: Env, now: number) {
       `SELECT a.id, a.at, a.price, a.message, a.sent_at, a.muted, w.notify
        FROM alerts a JOIN watches w ON w.id = a.watch_id WHERE a.hidden = 0 ORDER BY a.at DESC LIMIT 30`,
     ),
+    env.DB.prepare(
+      `SELECT n.* FROM nearby_prices n JOIN watches w ON w.id = n.watch_id
+       WHERE w.nearby != '' AND (n.at >= ? OR n.at = w.checked_at)`,
+    ).bind(now - WINDOW),
   ]);
   const notifications = await loadSettings(env);
   const quietNow = isQuiet(notifications, now);
@@ -85,6 +90,7 @@ async function dashboard(env: Env, now: number) {
       return {
         ...watch,
         history,
+        nearby: nearbySummary(watch as Watch, nearbyRows!.results as NearbyPrice[], now),
         usual: usualPrice(earlier.map((p) => p.price)),
         verified: verified_json ? JSON.parse(verified_json) : null,
       };
@@ -104,12 +110,12 @@ async function dashboard(env: Env, now: number) {
 
 async function hasRoomFor(env: Env, cost: number): Promise<boolean> {
   const { results } = await env.DB.prepare(
-    "SELECT round_trip, min_nights, max_nights FROM watches WHERE active = 1",
+    "SELECT round_trip, min_nights, max_nights, nearby FROM watches WHERE active = 1",
   ).all<Watch>();
   return results.reduce((sum, w) => sum + scanCost(w), cost) <= MAX_SEARCHES_PER_ROUND;
 }
 
-const NO_ROOM = "The free search plan is full. Pause a flight, or use a narrower range of nights.";
+const NO_ROOM = "The free search plan is full. Pause a flight, use fewer nights options, or turn off nearby airports.";
 
 async function createWatch(request: Request, env: Env, now: number) {
   const watch = parseWatch(await readBody(request), now);
@@ -130,19 +136,28 @@ async function updateWatch(request: Request, env: Env, watch: Watch) {
   const threshold = body.threshold === undefined ? null : parseThreshold(body.threshold);
   const active = typeof body.active === "boolean" ? Number(body.active) : null;
   const notify = typeof body.notify === "boolean" ? Number(body.notify) : null;
-  if (active && !watch.active && !(await hasRoomFor(env, scanCost(watch)))) return fail(NO_ROOM, 409);
+  const nearby = body.nearby === undefined ? null : parseNearby(body.nearby, watch.origin, watch.destination);
+
+  // Only a change that costs more searches can be refused.
+  const before = watch.active ? scanCost(watch) : 0;
+  const after = (active ?? watch.active) ? scanCost({ ...watch, nearby: nearby ?? watch.nearby }) : 0;
+  if (after > before && !(await hasRoomFor(env, after - before))) return fail(NO_ROOM, 409);
 
   // Only the given fields change, so quick taps on different controls don't undo each other.
   const statements = [
     env.DB.prepare(
       `UPDATE watches SET threshold = COALESCE(?1, threshold), active = COALESCE(?2, active),
-         notify = COALESCE(?3, notify), retry_at = CASE WHEN ?2 = 1 THEN 0 ELSE retry_at END
-       WHERE id = ?4`,
-    ).bind(threshold, active, notify, watch.id),
+         notify = COALESCE(?3, notify), retry_at = CASE WHEN ?2 = 1 THEN 0 ELSE retry_at END,
+         nearby = COALESCE(?4, nearby), nearby_error = CASE WHEN ?4 IS NULL THEN nearby_error ELSE NULL END
+       WHERE id = ?5`,
+    ).bind(threshold, active, notify, nearby, watch.id),
   ];
   // Re-judge the current price under the new rules.
   if ((notify && !watch.notify) || (threshold !== null && threshold !== watch.threshold)) {
-    statements.push(env.DB.prepare(`UPDATE watches SET ${START_FRESH} WHERE id = ?`).bind(watch.id));
+    statements.push(
+      env.DB.prepare(`UPDATE watches SET ${START_FRESH} WHERE id = ?`).bind(watch.id),
+      env.DB.prepare("UPDATE nearby_prices SET tried = 0 WHERE watch_id = ? AND tried = 1").bind(watch.id),
+    );
   }
   await env.DB.batch(statements);
   return json({ ok: true });

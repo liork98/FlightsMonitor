@@ -26,6 +26,8 @@ export interface WatchInput {
   carry_on: number;
   checked_bag: number;
   threshold: number;
+  /** Comma-separated airports near the destination, empty when off. */
+  nearby: string;
 }
 
 export interface NotificationSettings {
@@ -48,6 +50,7 @@ export interface Watch extends WatchInput {
   retry_at: number;
   failures: number;
   error: string | null;
+  nearby_error: string | null;
   note: string | null;
   /** Luggage-inclusive price minus calendar price, from the last routine verification. */
   extras: number | null;
@@ -55,6 +58,17 @@ export interface Watch extends WatchInput {
   candidate_price: number | null;
   candidate_at: number | null;
   verified_json: string | null;
+}
+
+export interface NearbyPrice {
+  id: number;
+  watch_id: number;
+  airport: string;
+  at: number;
+  price: number;
+  depart: string;
+  return_date: string | null;
+  tried: number;
 }
 
 export interface DatePrice {

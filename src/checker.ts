@@ -1,10 +1,11 @@
 import { checkInterval, scanCost } from "./budget.ts";
+import { findNearbyDeal, scanNearby, setNearbyError } from "./nearby.ts";
 import { GIVE_UP_AFTER, isMuted, isQuiet, loadSettings, withAge } from "./notifications.ts";
 import { isDrop, isWorthRepeating, usualPrice, WINDOW } from "./rules.ts";
 import { cheapestDates, requiredBags, searchesLeft, verify, verifyCost } from "./serpapi.ts";
 import { dropMessage, sendTelegram } from "./telegram.ts";
 import { addDays, DAY, HOUR, MINUTE, todayInIsrael } from "./time.ts";
-import type { Env, Watch } from "./types.ts";
+import type { DatePrice, Env, Watch } from "./types.ts";
 
 const EXTRAS_MAX_AGE = 14 * DAY;
 const EXTRAS_RETRY = 3 * DAY;
@@ -13,7 +14,7 @@ const FAILURES_BEFORE_WARNING = 3;
 
 export async function currentInterval(env: Env): Promise<number> {
   const { results } = await env.DB.prepare(
-    "SELECT round_trip, min_nights, max_nights FROM watches WHERE active = 1",
+    "SELECT round_trip, min_nights, max_nights, nearby FROM watches WHERE active = 1",
   ).all<Watch>();
   return checkInterval(results.reduce((sum, w) => sum + scanCost(w), 0));
 }
@@ -78,6 +79,25 @@ async function scan(env: Env, w: Watch, now: number): Promise<void> {
     ).bind(now, w.id),
   ]);
 
+  await scanNearby(env, w, best, now);
+
+  const spent = await followUpDestination(env, w, best, usual, left - cost, now);
+  try {
+    await followUpNearby(env, w, best, left - cost - spent, now);
+  } catch (error) {
+    await setNearbyError(env, w.id, error);
+  }
+}
+
+/** Confirms a drop or refreshes the luggage cost. Returns how many searches that used. */
+async function followUpDestination(
+  env: Env,
+  w: Watch,
+  best: DatePrice,
+  usual: number | null,
+  available: number,
+  now: number,
+): Promise<number> {
   const needsLuggage = requiredBags(w).length > 0;
   let candidate = isDrop(best.price, usual, w.threshold);
 
@@ -92,11 +112,12 @@ async function scan(env: Env, w: Watch, now: number): Promise<void> {
     needsLuggage &&
     (w.extras_at === null || now - w.extras_at >= (w.extras === null ? EXTRAS_RETRY : EXTRAS_MAX_AGE));
 
-  if (!candidate && !extrasDue) return;
+  if (!candidate && !extrasDue) return 0;
 
-  if (left - cost < verifyCost(w)) {
+  const spent = verifyCost(w);
+  if (available < spent) {
     await setNote(env, w.id, "Not enough searches left to confirm the price");
-    return;
+    return 0;
   }
 
   const quote = await verify(env, w, best);
@@ -115,35 +136,53 @@ async function scan(env: Env, w: Watch, now: number): Promise<void> {
       .bind(total === null ? null : Math.max(0, total - best.price), now, w.id)
       .run();
     if (quote && total === null) await setNote(env, w.id, "Luggage price unknown for the cheapest flight");
-    return;
+    return spent;
   }
 
   await env.DB.prepare("UPDATE watches SET candidate_price = ?, candidate_at = ? WHERE id = ?")
     .bind(best.price, now, w.id)
     .run();
-  if (!quote) return;
+  if (!quote) return spent;
   if (total === null) {
     await setNote(env, w.id, "Possible drop, not alerted because the luggage price is unknown");
-    return;
+    return spent;
   }
 
   // The calendar has no luggage, so add the usual luggage cost before comparing.
   const usualTotal = usual! + (needsLuggage ? (w.extras ?? 0) : 0);
   if (!isDrop(total, usualTotal, w.threshold)) {
     await setNote(env, w.id, "Possible drop, not a real deal once re-checked with your filters");
-    return;
+    return spent;
   }
 
+  await alertDrop(env, w.id, null, now, total, dropMessage(w, quote, total, usualTotal));
+  return spent;
+}
+
+async function followUpNearby(env: Env, w: Watch, best: DatePrice, available: number, now: number) {
+  if (!w.nearby) return;
+  // Re-read, because the destination's follow-up may have just learned the luggage cost.
+  const fresh = await env.DB.prepare("SELECT * FROM watches WHERE id = ?").bind(w.id).first<Watch>();
+  if (!fresh) return;
+  const deal = await findNearbyDeal(env, fresh, best.price, available, now);
+  if (!deal) return;
+  const { airport, quote, total, usual } = deal;
+  const message = dropMessage({ ...fresh, destination: airport }, quote, total, usual, fresh.destination);
+  await alertDrop(env, w.id, airport, now, total, message);
+}
+
+async function alertDrop(env: Env, id: number, airport: string | null, now: number, total: number, message: string) {
   // An alert that was muted never reached you, so it only blocks repeats while still muted.
-  const muted = await mutedNow(env, w.id, total);
+  const muted = await mutedNow(env, id, total);
   const last = await env.DB.prepare(
-    "SELECT MIN(price) AS price FROM alerts WHERE watch_id = ? AND at >= ? AND price IS NOT NULL AND muted <= ?",
+    `SELECT MIN(price) AS price FROM alerts
+     WHERE watch_id = ? AND at >= ? AND price IS NOT NULL AND muted <= ? AND airport IS ?`,
   )
-    .bind(w.id, now - WINDOW, Number(muted))
+    .bind(id, now - WINDOW, Number(muted), airport)
     .first<{ price: number | null }>();
   if (!isWorthRepeating(total, last?.price ?? null)) return;
 
-  await queueMessage(env, w.id, now, total, dropMessage(w, quote, total, usualTotal), muted);
+  await queueMessage(env, id, now, total, message, muted, airport);
 }
 
 async function setNote(env: Env, id: number, note: string) {
@@ -157,9 +196,17 @@ async function mutedNow(env: Env, id: number, price: number | null): Promise<boo
   return isMuted(settings, watch?.notify ?? 0, price);
 }
 
-async function queueMessage(env: Env, id: number, now: number, price: number | null, message: string, muted: boolean) {
-  await env.DB.prepare("INSERT INTO alerts (watch_id, at, price, message, muted) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, now, price, message, Number(muted))
+async function queueMessage(
+  env: Env,
+  id: number,
+  now: number,
+  price: number | null,
+  message: string,
+  muted: boolean,
+  airport: string | null = null,
+) {
+  await env.DB.prepare("INSERT INTO alerts (watch_id, at, price, message, muted, airport) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, now, price, message, Number(muted), airport)
     .run();
 }
 

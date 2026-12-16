@@ -69,7 +69,12 @@ export async function updateSettings(env: Env, body: Record<string, unknown>): P
     ).bind(...Object.values(changes)),
   ];
   const turnedOn = (["enabled", "price_drops", "problems"] as const).some((key) => changes[key] && !current[key]);
-  if (turnedOn) statements.push(env.DB.prepare(`UPDATE watches SET ${START_FRESH}`));
+  if (turnedOn) {
+    statements.push(
+      env.DB.prepare(`UPDATE watches SET ${START_FRESH}`),
+      env.DB.prepare("UPDATE nearby_prices SET tried = 0 WHERE tried = 1"),
+    );
+  }
   await env.DB.batch(statements);
 }
 

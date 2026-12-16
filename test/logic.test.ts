@@ -70,7 +70,8 @@ test("every allowed load fits the free plan and still collects enough history", 
     const actual = interval + 15 * MINUTE; // Cron runs every 15 minutes.
     assert.ok(Math.floor(WINDOW / actual) >= MIN_HISTORY, `load ${load} has too little history`);
   }
-  assert.equal(scanCost({ round_trip: 1, min_nights: 5, max_nights: 7 }), 3);
+  assert.equal(scanCost({ round_trip: 1, min_nights: 5, max_nights: 7, nearby: "" }), 3);
+  assert.equal(scanCost({ round_trip: 1, min_nights: 5, max_nights: 7, nearby: "BGY,LIN" }), 4);
 });
 
 const now = Date.parse("2026-12-16T20:00:00Z");

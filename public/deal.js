@@ -18,7 +18,25 @@ export function summarize(watch) {
   }
 
   const estimated = Boolean(latest && canEstimate && !confirmed);
-  return { price, usual, caption, estimated, status: statusOf(watch, change) };
+  const alternative = cheaperNearby(watch, latest, extras);
+  return { price, usual, caption, estimated, alternative, status: statusOf(watch, change) };
+}
+
+/** The best nearby airport, if it is noticeably cheaper than the destination. Compared before bags. */
+function cheaperNearby(watch, latest, extras) {
+  if (!latest || !watch.active) return null;
+  const priced = (watch.nearby ?? []).filter((option) => option.price !== null);
+  if (!priced.length) return null;
+
+  const best = priced.reduce((a, b) => (b.price < a.price ? b : a));
+  if (best.price * 100 > latest.price * 95) return null;
+  return {
+    airport: best.airport,
+    price: best.price + extras,
+    estimated: extras > 0,
+    saving: latest.price - best.price,
+    isDrop: best.usual !== null && best.price * 100 <= best.usual * (100 - watch.threshold),
+  };
 }
 
 function statusOf(watch, change) {

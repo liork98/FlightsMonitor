@@ -15,7 +15,7 @@ function loadSearch() {
 const shortName = ({ name, city }) => (name.startsWith(`${city} `) ? name.slice(city.length + 1) : name);
 
 /** A search box that suggests airports and remembers the code of the one picked. */
-export function airportPicker(input) {
+export function airportPicker(input, onChange = () => {}) {
   const { name } = input;
   const list = document.getElementById(`${name}-options`);
   const hint = document.getElementById(`${name}-hint`);
@@ -42,11 +42,13 @@ export function airportPicker(input) {
     if (!value) {
       input.value = "";
       showHint("");
+      onChange(null);
       return;
     }
     const { flag, city, country } = place(value);
     input.value = `${city} (${value})`;
     showHint(`${flag} ${country}`);
+    onChange(value);
   }
 
   function highlight(position) {
@@ -78,6 +80,7 @@ export function airportPicker(input) {
   }
 
   input.oninput = async () => {
+    if (code) onChange(null);
     code = null;
     const text = input.value;
     showHint("");

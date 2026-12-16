@@ -5,7 +5,7 @@ import type { DatePrice, Env, Quote, WatchInput } from "./types.ts";
 type SearchEnv = Pick<Env, "SERPAPI_KEY" | "SERPAPI_URL">;
 
 interface Itinerary {
-  flights: { airline: string }[];
+  flights: { airline: string; arrival_airport?: { id?: string } }[];
   price?: number;
   departure_token?: string;
   booking_token?: string;
@@ -118,6 +118,33 @@ function cheapestItinerary(response: SearchResponse, maxStops: number | null): I
     if (!best || item.price < best.price!) best = item;
   }
   return best;
+}
+
+/** The cheapest price to each of several airports, from a single search on fixed dates. */
+export async function cheapestPerAirport(
+  env: SearchEnv,
+  w: WatchInput,
+  dates: DatePrice,
+  airports: string[],
+): Promise<{ airport: string; price: number }[]> {
+  const response = await search(env, {
+    ...commonParams(w),
+    engine: "google_flights",
+    arrival_id: airports.join(","),
+    outbound_date: dates.depart,
+    ...(dates.returnDate && { return_date: dates.returnDate }),
+    sort_by: "2",
+  });
+
+  const cheapest = new Map<string, number>();
+  for (const item of [...(response.best_flights ?? []), ...(response.other_flights ?? [])]) {
+    if (!item.price || !item.flights?.length) continue;
+    if (w.max_stops !== null && item.flights.length - 1 > w.max_stops) continue;
+    const airport = item.flights.at(-1)!.arrival_airport?.id; // The last segment, as others are layovers.
+    if (!airport || !airports.includes(airport)) continue;
+    cheapest.set(airport, Math.min(item.price, cheapest.get(airport) ?? Infinity));
+  }
+  return [...cheapest].map(([airport, price]) => ({ airport, price }));
 }
 
 export function requiredBags(w: WatchInput): Bag[] {

@@ -2,6 +2,7 @@ import { airportPicker } from "./airport-picker.js";
 import { watchCard } from "./card.js";
 import { summarize } from "./deal.js";
 import { el } from "./dom.js";
+import { nearbyPicker } from "./nearby-picker.js";
 import { createNotifications } from "./notifications.js";
 import { place } from "./places.js";
 
@@ -77,12 +78,17 @@ function actionButtons(watch) {
 
 function renderWatches(watches) {
   // Deals first, paused last.
-  const rank = (watch) => (!watch.active ? 2 : summarize(watch).status.tone === "deal" ? 0 : 1);
+  const rank = (watch) => {
+    if (!watch.active) return 2;
+    const { status, alternative } = summarize(watch);
+    return status.tone === "deal" || alternative?.isDrop ? 0 : 1;
+  };
   const cards = [...watches].sort((a, b) => rank(a) - rank(b)).map((watch) =>
     watchCard(watch, {
       open: openCards.has(watch.id),
       onToggle: (open) => (open ? openCards.add(watch.id) : openCards.delete(watch.id)),
       actions: actionButtons(watch),
+      editNearby: () => editNearby(watch),
     }));
 
   const empty = el("div", { className: "empty" },
@@ -139,12 +145,44 @@ function updateTripType() {
 field("trip").onchange = updateTripType;
 
 const HOME_AIRPORT = "TLV";
-const from = airportPicker(field("origin"));
-const to = airportPicker(field("destination"));
+const newNearby = nearbyPicker($("#new-nearby"));
+const route = {};
+const routeChanged = (end) => (code) => {
+  route[end] = code;
+  // While an airport is being typed there is no route yet.
+  newNearby.setRoute(route.from ?? null, route.to ?? null);
+};
+const from = airportPicker(field("origin"), routeChanged("from"));
+const to = airportPicker(field("destination"), routeChanged("to"));
+
+const savedNearby = nearbyPicker($("#saved-nearby"));
+let editedWatch;
+function editNearby(watch) {
+  editedWatch = watch;
+  $("#nearby-route").textContent = `Around ${place(watch.destination).flag} ${place(watch.destination).city}`;
+  $("#nearby-error").textContent = "";
+  $("#nearby-editor").showModal();
+  savedNearby
+    .load(watch.origin, watch.destination, watch.nearby.map((option) => option.airport))
+    .catch(() => toast("Could not load nearby airports"));
+}
+$("#save-nearby").onclick = (event) =>
+  run(event.currentTarget, async () => {
+    try {
+      await api(`watches/${editedWatch.id}`, "PATCH", { nearby: savedNearby.value() });
+    } catch (error) {
+      $("#nearby-error").textContent = error.message;
+      return;
+    }
+    $("#nearby-editor").close();
+    await refresh();
+    toast("🧭 Saved. It applies from the next check.");
+  });
 
 $("#add").onclick = () => {
   watchForm.reset();
   updateTripType();
+  newNearby.reset();
   from.set(HOME_AIRPORT);
   to.set(null);
   to.preload();
@@ -181,7 +219,7 @@ watchForm.onsubmit = (event) => {
     const destination = await to.value();
     if (!destination) return;
     try {
-      await api("watches", "POST", { ...body, origin, destination });
+      await api("watches", "POST", { ...body, origin, destination, nearby: newNearby.value() });
     } catch (error) {
       $("#form-error").textContent = error.message;
       $("#form-error").scrollIntoView({ block: "nearest" });
