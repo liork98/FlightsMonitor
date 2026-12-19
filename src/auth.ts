@@ -50,6 +50,19 @@ export async function isLoggedIn(env: Env, request: Request, now: number): Promi
   return sameString(match[2]!, await sign(env, match[1]!));
 }
 
+/**
+ * Who a login attempt is counted against. An IPv6 connection usually has a whole /64 of addresses,
+ * so counting single addresses would allow unlimited guesses.
+ */
+export function clientKey(ip: string): string {
+  if (!ip.includes(":") || ip.includes(".")) return ip; // IPv4, also when written inside IPv6.
+  const [head = "", tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16)).join(":")}::/64`;
+}
+
 /** Records the attempt and checks the limit in one statement, so parallel guesses cannot slip through. */
 export async function allowLoginAttempt(env: Env, ip: string, now: number): Promise<boolean> {
   await env.DB.prepare("DELETE FROM login_attempts WHERE at < ?").bind(now - ATTEMPT_WINDOW).run();

@@ -25,7 +25,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
 }
 
 async function login(request: Request, env: Env, url: URL, now: number) {
-  const ip = request.headers.get("cf-connecting-ip") ?? "local";
+  const ip = auth.clientKey(request.headers.get("cf-connecting-ip") ?? "local");
   if (!(await auth.allowLoginAttempt(env, ip, now))) return fail("Too many attempts. Try again in 15 minutes.", 429);
   const { password } = await readBody(request);
   if (typeof password !== "string" || !(await auth.passwordMatches(env, password))) {
