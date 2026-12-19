@@ -1,0 +1,9 @@
+{
+  "name": "Flights Monitor",
+  "short_name": "Flights",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#aa1945",
+  "theme_color": "#aa1945",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

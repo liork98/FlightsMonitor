@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#aa1945">
+  <meta name="apple-mobile-web-app-title" content="Flights">
+  <title>Flights</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <main id="login" hidden>
+    <span class="big-emoji">✈️</span>
+    <h1>Flights</h1>
+    <form id="login-form" class="stack">
+      <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
+      <button class="primary">Log in</button>
+    </form>
+  </main>
+
+  <main id="app" hidden>
+    <header>
+      <h1>✈️ Flights</h1>
+      <button id="show-notifications" class="icon" aria-label="Notifications">🔔</button>
+      <button id="show-settings" class="icon" aria-label="Settings">⚙️</button>
+    </header>
+    <p id="demo" class="message demo" hidden></p>
+    <p id="problems" class="message problem" hidden></p>
+    <button id="notifications-off" class="banner" hidden></button>
+    <section id="overview" class="overview" aria-label="Overview" hidden></section>
+    <div id="dashboard" class="dashboard">
+      <div class="flights">
+        <section id="watches" aria-label="Watched flights"></section>
+        <button id="add" class="primary add">＋ New flight</button>
+      </div>
+      <aside id="sidebar" class="sidebar" aria-label="Activity" hidden></aside>
+    </div>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-head">
+      <h2 id="editor-title">🌍 New flight</h2>
+      <button type="button" class="icon" data-close aria-label="Close">✕</button>
+    </div>
+    <form id="watch-form" class="stack">
+      <div class="picker">
+        <label for="origin">From</label>
+        <div class="picker-box">
+          <input id="origin" name="origin" type="text" placeholder="City, country or code" required
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="origin-options"
+            aria-describedby="origin-hint" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          <ul id="origin-options" class="options" role="listbox" aria-label="From airports" hidden></ul>
+        </div>
+        <span id="origin-hint" class="hint" aria-live="polite"></span>
+      </div>
+      <div class="picker">
+        <label for="destination">To</label>
+        <div class="picker-box">
+          <input id="destination" name="destination" type="text" placeholder="Try Athens, Italy or BCN" required
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destination-options"
+            aria-describedby="destination-hint" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          <ul id="destination-options" class="options" role="listbox" aria-label="To airports" hidden></ul>
+        </div>
+        <span id="destination-hint" class="hint" aria-live="polite"></span>
+      </div>
+      <div id="new-nearby" class="nearby-picker"></div>
+      <div class="pair dates">
+        <label>🛫 Leave from <input name="earliest" type="date" required></label>
+        <label>📅 Leave until <input name="latest" type="date" required></label>
+      </div>
+      <label>🔁 Trip
+        <select name="trip"><option value="round">Round trip</option><option value="oneway">One way</option></select>
+      </label>
+      <div class="pair" id="nights">
+        <label>🌙 Min nights <input name="min_nights" type="number" inputmode="numeric" value="5" min="1" max="30" required></label>
+        <label>🌙 Max nights <input name="max_nights" type="number" inputmode="numeric" value="7" min="1" max="30" required></label>
+      </div>
+      <div class="pair">
+        <label>🔀 Stops
+          <select name="max_stops">
+            <option value="0">Nonstop</option>
+            <option value="1" selected>Up to 1</option>
+            <option value="2">Up to 2</option>
+            <option value="any">Any</option>
+          </select>
+        </label>
+        <label>👤 Adults <input name="adults" type="number" inputmode="numeric" value="1" min="1" max="6" required></label>
+      </div>
+      <div class="pair">
+        <label class="toggle"><input name="carry_on" type="checkbox"><span>🎒 Carry-on</span></label>
+        <label class="toggle"><input name="checked_bag" type="checkbox"><span>🧳 Suitcase</span></label>
+      </div>
+      <label>🔔 Alert at % off <input name="threshold" type="number" inputmode="numeric" value="15" min="5" max="70" required></label>
+      <p id="form-error" class="error" role="alert"></p>
+      <button class="primary">👀 Start watching</button>
+    </form>
+  </dialog>
+
+  <dialog id="notifications" aria-labelledby="notifications-title">
+    <div class="dialog-head">
+      <h2 id="notifications-title">🔔 Notifications</h2>
+      <button class="icon" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="tabs">
+      <button data-tab="history" aria-pressed="true">History</button>
+      <button data-tab="manage" aria-pressed="false">Manage</button>
+    </div>
+
+    <section id="history-tab">
+      <div id="alert-list"></div>
+      <button id="clear-history" class="link">Clear history</button>
+    </section>
+
+    <section id="manage-tab" hidden>
+      <div class="group">
+        <label class="option">
+          <span>💬 Telegram alerts<small id="delivery"></small></span>
+          <input data-setting="enabled" type="checkbox" role="switch">
+        </label>
+      </div>
+
+      <fieldset id="notification-options" class="plain">
+        <legend class="sr-only">What and when to notify</legend>
+        <div class="group">
+          <label class="option">
+            <span>🔥 Price drops</span>
+            <input data-setting="price_drops" type="checkbox" role="switch">
+          </label>
+          <label class="option">
+            <span>⚠️ Problems<small>When a flight can't be checked</small></span>
+            <input data-setting="problems" type="checkbox" role="switch">
+          </label>
+        </div>
+
+        <div class="group">
+          <label class="option">
+            <span>🌙 Quiet hours<small>Alerts wait until they end</small></span>
+            <input data-setting="quiet" type="checkbox" role="switch">
+          </label>
+          <div id="quiet-times" class="times" hidden>
+            <label>From <input data-setting="quiet_from" type="time" required></label>
+            <label>Until <input data-setting="quiet_until" type="time" required></label>
+            <p class="hint">Israel time</p>
+          </div>
+        </div>
+
+        <h3 id="flights-heading">Per flight</h3>
+        <div id="flight-notifications" class="group"></div>
+      </fieldset>
+
+      <button id="test-telegram" class="wide">📨 Send a test message</button>
+    </section>
+  </dialog>
+
+  <dialog id="nearby-editor" aria-labelledby="nearby-title">
+    <div class="dialog-head">
+      <h2 id="nearby-title">🧭 Nearby airports</h2>
+      <button class="icon" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="stack">
+      <p id="nearby-route" class="hint"></p>
+      <div id="saved-nearby" class="nearby-picker"></div>
+      <p id="nearby-error" class="error" role="alert"></p>
+      <button id="save-nearby" class="primary">Save</button>
+    </div>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-head">
+      <h2 id="settings-title">⚙️ Settings</h2>
+      <button class="icon" data-close aria-label="Close">✕</button>
+    </div>
+    <dl>
+      <dt>🔎 Searches left</dt><dd id="searches"></dd>
+      <dt>⏱️ Checks</dt><dd id="interval"></dd>
+      <dt>💬 Telegram</dt><dd id="telegram"></dd>
+    </dl>
+    <div class="stack">
+      <button id="logout">👋 Log out</button>
+    </div>
+  </dialog>
+
+  <p id="toast" role="status" hidden></p>
+</body>
+</html>

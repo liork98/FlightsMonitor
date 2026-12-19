@@ -1,0 +1,24 @@
+{
+  "name": "flights-monitor",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "mock": "node scripts/mock.mjs",
+    "telegram": "node scripts/connect-telegram.mjs",
+    "db:local": "wrangler d1 migrations apply flights-monitor --local",
+    "db:remote": "wrangler d1 migrations apply flights-monitor --remote",
+    "typecheck": "tsc",
+    "test": "node --experimental-strip-types --test test/*.test.ts test/*.test.js",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.175.0"
+  }
+}
